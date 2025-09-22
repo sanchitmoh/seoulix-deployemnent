@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getBaseUrl } from '@/lib/api-config'
+import { getApiUrl, getBaseUrl } from '@/lib/api-config'
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     
+    // Admin registration is handled by web controller but supports JSON
     const backendUrl = getBaseUrl('admin/auth/register')
     console.log('Backend URL:', backendUrl)
     console.log('Request body:', body)
@@ -17,6 +18,7 @@ export async function POST(request: NextRequest) {
         'Accept': 'application/json',
         'X-Requested-With': 'XMLHttpRequest',
       },
+      credentials: 'include',
       body: JSON.stringify(body),
     })
 

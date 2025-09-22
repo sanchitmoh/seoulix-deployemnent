@@ -21,9 +21,62 @@ import {
   Target,
 } from "lucide-react"
 import Link from "next/link"
+import { useEffect, useMemo, useState } from "react"
+import { getBaseUrl } from "@/lib/api-config"
 
 export default function EmploymentManagementPage() {
-  const modules = [
+  const [mounted, setMounted] = useState(false)
+  const [loadingStats, setLoadingStats] = useState<boolean>(true)
+  const [statsError, setStatsError] = useState<string | null>(null)
+  const [stats, setStats] = useState<{
+    totalEmployees: number
+    presentToday: number
+    pendingLeaves: number
+    avgPerformance: number | null
+    performanceScore?: number | null
+    payrollExpensesMonth?: number | null
+    documentCompliancePercent?: number | null
+    monthlyAttendanceTrend?: { date: string; attendancePercent: number | null }[]
+    recentActivities?: { type: string; title: string; meta: string; time: string }[]
+    pendingActions?: { title: string; subtitle: string; action: string; type: string }[]
+  }>({ totalEmployees: 0, presentToday: 0, pendingLeaves: 0, avgPerformance: null })
+
+  useEffect(() => {
+    setMounted(true)
+    let isMounted = true
+    const fetchStats = async () => {
+      try {
+        setLoadingStats(true)
+        setStatsError(null)
+        const res = await fetch(getBaseUrl('/api/hrms/stats'), { credentials: 'include' })
+        const json = await res.json().catch(() => ({}))
+        if (!res.ok || !json?.success) {
+          throw new Error(json?.message || `Failed to fetch stats (${res.status})`)
+        }
+        if (isMounted) {
+          setStats({
+            totalEmployees: Number(json.data?.totalEmployees || 0),
+            presentToday: Number(json.data?.presentToday || 0),
+            pendingLeaves: Number(json.data?.pendingLeaves || 0),
+            avgPerformance: json.data?.avgPerformance !== undefined && json.data?.avgPerformance !== null ? Number(json.data?.avgPerformance) : null,
+            performanceScore: json.data?.performanceScore !== undefined && json.data?.performanceScore !== null ? Number(json.data?.performanceScore) : (json.data?.avgPerformance ?? null),
+            payrollExpensesMonth: json.data?.payrollExpensesMonth !== undefined && json.data?.payrollExpensesMonth !== null ? Number(json.data?.payrollExpensesMonth) : null,
+            documentCompliancePercent: json.data?.documentCompliancePercent !== undefined && json.data?.documentCompliancePercent !== null ? Number(json.data?.documentCompliancePercent) : null,
+            monthlyAttendanceTrend: Array.isArray(json.data?.monthlyAttendanceTrend) ? json.data.monthlyAttendanceTrend : [],
+            recentActivities: Array.isArray(json.data?.recentActivities) ? json.data.recentActivities.slice(0,3) : [],
+            pendingActions: Array.isArray(json.data?.pendingActions) ? json.data.pendingActions.slice(0,3) : [],
+          })
+        }
+      } catch (err: any) {
+        if (isMounted) setStatsError(err?.message || 'Unable to load stats')
+      } finally {
+        if (isMounted) setLoadingStats(false)
+      }
+    }
+    fetchStats()
+    return () => { isMounted = false }
+  }, [])
+  const modules = useMemo(() => [
     {
       title: "Employee Management",
       description: "Add, edit, and manage employee information and records",
@@ -79,55 +132,72 @@ export default function EmploymentManagementPage() {
       status: "active",
     },
     
-  ]
+  ], [])
 
-  const quickStats = [
-    { label: "Total Employees", value: "24", icon: Users, color: "text-blue-600", change: "+2 this month" },
-    { label: "Present Today", value: "22", icon: CheckCircle, color: "text-green-600", change: "91.7% attendance" },
-    { label: "On Leave", value: "2", icon: Calendar, color: "text-yellow-600", change: "3 pending requests" },
-    {
-      label: "Avg Performance",
-      value: "4.2",
-      icon: Target,
-      color: "text-purple-600",
-      change: "+0.3 from last quarter",
-    },
-  ]
+  const quickStats = useMemo(() => [
+    { label: "Total Employees", value: loadingStats && !statsError ? '…' : String(stats.totalEmployees), icon: Users, color: "text-blue-600", change: statsError ? "error" : "live" },
+    { label: "Present Today", value: loadingStats && !statsError ? '…' : String(stats.presentToday), icon: CheckCircle, color: "text-green-600", change: statsError ? "error" : "live" },
+    { label: "Pending Leave", value: loadingStats && !statsError ? '…' : String(stats.pendingLeaves), icon: Calendar, color: "text-yellow-600", change: statsError ? "error" : "live" },
+    { label: "Avg Performance", value: loadingStats && !statsError ? '…' : (stats.avgPerformance !== null ? String(stats.avgPerformance) : "—"), icon: Target, color: "text-purple-600", change: statsError ? "error" : "+0.0" },
+  ], [stats, loadingStats, statsError])
 
-  const analyticsCards = [
+  const formatCurrency = (amount: number | null | undefined) => {
+    if (amount === null || amount === undefined || Number.isNaN(amount)) return '—'
+    try {
+      return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(amount)
+    } catch {
+      return `$${Math.round(amount).toLocaleString()}`
+    }
+  }
+
+  const formatPercent = (value: number | null | undefined) => {
+    if (value === null || value === undefined || Number.isNaN(value)) return '—'
+    return `${value}%`
+  }
+
+  const attendanceAvg = useMemo(() => {
+    const arr = (stats.monthlyAttendanceTrend || []).map(x => x.attendancePercent).filter((v): v is number => v !== null && v !== undefined && !Number.isNaN(v))
+    if (!arr.length) return null
+    const sum = arr.reduce((a, b) => a + b, 0)
+    return Math.round((sum / arr.length) * 10) / 10
+  }, [stats.monthlyAttendanceTrend])
+
+  const analyticsCards = useMemo(() => [
     {
       title: "Monthly Attendance Trend",
-      value: "94.2%",
-      change: "+2.1%",
+      value: loadingStats && !statsError ? '…' : formatPercent(attendanceAvg),
+      change: '',
       trend: "up",
       icon: LineChart,
       color: "bg-blue-500",
     },
     {
       title: "Payroll Expenses",
-      value: "$48,250",
-      change: "+5.2%",
+      value: loadingStats && !statsError ? '…' : formatCurrency(stats.payrollExpensesMonth ?? null),
+      change: '',
       trend: "up",
       icon: PieChart,
       color: "bg-green-500",
     },
     {
       title: "Performance Score",
-      value: "4.2/5.0",
-      change: "+0.3",
+      value: loadingStats && !statsError ? '…' : (stats.performanceScore !== null && stats.performanceScore !== undefined ? `${stats.performanceScore}` : '—'),
+      change: '',
       trend: "up",
       icon: TrendingUp,
       color: "bg-purple-500",
     },
     {
       title: "Document Compliance",
-      value: "87%",
-      change: "-3%",
-      trend: "down",
+      value: loadingStats && !statsError ? '…' : formatPercent(stats.documentCompliancePercent ?? null),
+      change: '',
+      trend: (stats.documentCompliancePercent ?? 0) >= 90 ? 'up' : 'down',
       icon: FileText,
       color: "bg-orange-500",
     },
-  ]
+  ], [attendanceAvg, loadingStats, statsError, stats.payrollExpensesMonth, stats.performanceScore, stats.documentCompliancePercent])
+
+  // computed analytics cards above
 
   return (
     <div className="max-w-7xl mx-auto space-y-6">
@@ -247,34 +317,15 @@ export default function EmploymentManagementPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              <div className="flex items-center space-x-4 p-3 bg-gray-50 rounded-lg">
-                <div className="h-2 w-2 bg-green-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Sarah Johnson clocked in</p>
-                  <p className="text-xs text-gray-500">2 minutes ago • Attendance</p>
+              {(stats.recentActivities && stats.recentActivities.length ? stats.recentActivities : []).slice(0,3).map((a, idx) => (
+                <div key={idx} className="flex items-center space-x-4 p-3 bg-gray-50 rounded-lg">
+                  <div className={`h-2 w-2 rounded-full ${a.type === 'attendance' ? 'bg-green-500' : a.type === 'payroll' ? 'bg-blue-500' : a.type === 'performance' ? 'bg-yellow-500' : 'bg-purple-500'}`}></div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">{a.title}</p>
+                    <p className="text-xs text-gray-500">{a.time} • {a.meta}</p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center space-x-4 p-3 bg-gray-50 rounded-lg">
-                <div className="h-2 w-2 bg-blue-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Monthly payroll processed</p>
-                  <p className="text-xs text-gray-500">1 hour ago • Payroll</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-4 p-3 bg-gray-50 rounded-lg">
-                <div className="h-2 w-2 bg-yellow-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Performance review reminder sent</p>
-                  <p className="text-xs text-gray-500">3 hours ago • Performance</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-4 p-3 bg-gray-50 rounded-lg">
-                <div className="h-2 w-2 bg-purple-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">New document uploaded</p>
-                  <p className="text-xs text-gray-500">5 hours ago • Documents</p>
-                </div>
-              </div>
+              ))}
             </div>
           </CardContent>
         </Card>
@@ -288,33 +339,17 @@ export default function EmploymentManagementPage() {
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg border border-red-200">
-                <div>
-                  <p className="text-sm font-medium text-red-800">5 Performance Reviews Due</p>
-                  <p className="text-xs text-red-600">Due by end of week</p>
+              {(stats.pendingActions && stats.pendingActions.length ? stats.pendingActions : []).slice(0,3).map((p, idx) => (
+                <div key={idx} className={`flex items-center justify-between p-3 rounded-lg border ${p.type === 'performance' ? 'bg-red-50 border-red-200' : p.type === 'leave' ? 'bg-yellow-50 border-yellow-200' : 'bg-blue-50 border-blue-200'}`}>
+                  <div>
+                    <p className={`text-sm font-medium ${p.type === 'performance' ? 'text-red-800' : p.type === 'leave' ? 'text-yellow-800' : 'text-blue-800'}`}>{p.title}</p>
+                    <p className={`text-xs ${p.type === 'performance' ? 'text-red-600' : p.type === 'leave' ? 'text-yellow-600' : 'text-blue-600'}`}>{p.subtitle}</p>
+                  </div>
+                  <Button size="sm" variant="outline" className={`${p.type === 'performance' ? 'text-red-600 border-red-300' : p.type === 'leave' ? 'text-yellow-600 border-yellow-300' : 'text-blue-600 border-blue-300'} bg-transparent`}>
+                    {p.action}
+                  </Button>
                 </div>
-                <Button size="sm" variant="outline" className="text-red-600 border-red-300 bg-transparent">
-                  Review
-                </Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg border border-yellow-200">
-                <div>
-                  <p className="text-sm font-medium text-yellow-800">3 Leave Requests Pending</p>
-                  <p className="text-xs text-yellow-600">Awaiting approval</p>
-                </div>
-                <Button size="sm" variant="outline" className="text-yellow-600 border-yellow-300 bg-transparent">
-                  Approve
-                </Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg border border-blue-200">
-                <div>
-                  <p className="text-sm font-medium text-blue-800">2 Documents Expiring Soon</p>
-                  <p className="text-xs text-blue-600">Within 30 days</p>
-                </div>
-                <Button size="sm" variant="outline" className="text-blue-600 border-blue-300 bg-transparent">
-                  Update
-                </Button>
-              </div>
+              ))}
             </div>
           </CardContent>
         </Card>

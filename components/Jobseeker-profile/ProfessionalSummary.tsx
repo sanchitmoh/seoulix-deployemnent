@@ -124,11 +124,42 @@ export default function ProfessionalSummary() {
 
   const handleAIGeneration = async () => {
     setIsGenerating(true)
-    // Simulate AI generation
-    setTimeout(() => {
-      setSummary("Dynamic and results-driven professional with extensive experience in customer service and team leadership. Proven track record of exceeding performance targets, resolving complex customer issues, and fostering positive team environments. Skilled in communication, problem-solving, and process optimization. Committed to delivering exceptional service experiences while driving operational excellence and continuous improvement initiatives.")
-      setIsGenerating(false)
-    }, 2000)
+    
+    try {
+      const jobseekerId = localStorage.getItem('jobseeker_id');
+      
+      if (!jobseekerId) {
+        console.error('No jobseeker ID found. Please login again.');
+        setIsGenerating(false);
+        return;
+      }
+
+      const response = await fetch('/api/seeker/profile/generate_professional_summary', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          jobseeker_id: jobseekerId
+        }),
+      });
+
+      const data = await response.json();
+      
+      if (data.success && data.summary) {
+        setSummary(data.summary);
+        // You can add a toast notification here for success
+        console.log('AI summary generated successfully');
+      } else {
+        console.error('Failed to generate AI summary:', data.message);
+        // You can add a toast notification here for error
+      }
+    } catch (error) {
+      console.error('Error generating AI summary:', error);
+      // You can add a toast notification here for error
+    } finally {
+      setIsGenerating(false);
+    }
   }
 
   return (

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -19,86 +19,168 @@ import {
   MapPin,
 } from "lucide-react"
 import Link from "next/link"
+import { API_BASE_URL } from "@/lib/api-config"
 
 export default function EmployerDashboardPage() {
-  // Sample data
-  const [stats] = useState({
-    totalJobs: 12,
-    activeJobs: 8,
-    totalApplications: 156,
-    interviewsScheduled: 7,
-    candidatesHired: 3,
-    profileViews: 1240,
+  // Live stats from backend
+  const [stats, setStats] = useState({
+    totalJobs: 0,
+    activeJobs: 0,
+    totalApplications: 0,
+    interviewsScheduled: 0,
+    candidatesHired: 0,
+    profileViews: 0,
   })
+  const [recentApplications, setRecentApplications] = useState<Array<{
+    id: number
+    candidateName: string
+    position: string
+    appliedDate: string
+    status: string
+    avatar?: string
+    location?: string
+    userId?: number
+    jobId?: number
+  }>>([])
 
-  const [recentApplications] = useState([
-    {
-      id: 1,
-      candidateName: "Sarah Johnson",
-      position: "Senior Frontend Developer",
-      appliedDate: "2024-01-20",
-      status: "pending",
-      avatar: "/placeholder.svg?height=40&width=40",
-      location: "San Francisco, CA",
-    },
-    {
-      id: 2,
-      candidateName: "Michael Chen",
-      position: "Product Manager",
-      appliedDate: "2024-01-20",
-      status: "reviewed",
-      avatar: "/placeholder.svg?height=40&width=40",
-      location: "Seattle, WA",
-    },
-    {
-      id: 3,
-      candidateName: "Emily Davis",
-      position: "UX Designer",
-      appliedDate: "2024-01-19",
-      status: "shortlisted",
-      avatar: "/placeholder.svg?height=40&width=40",
-      location: "Austin, TX",
-    },
-    {
-      id: 4,
-      candidateName: "David Wilson",
-      position: "Backend Developer",
-      appliedDate: "2024-01-19",
-      status: "rejected",
-      avatar: "/placeholder.svg?height=40&width=40",
-      location: "New York, NY",
-    },
-  ])
+  const [upcomingInterviews, setUpcomingInterviews] = useState<Array<{
+    id: number
+    candidateName: string
+    position: string
+    date: string
+    time: string
+    type: string
+    interviewer?: string
+  }>>([])
 
-  const [upcomingInterviews] = useState([
-    {
-      id: 1,
-      candidateName: "Sarah Johnson",
-      position: "Senior Frontend Developer",
-      date: "2024-01-22",
-      time: "10:00 AM",
-      type: "video",
-      interviewer: "John Doe",
-    },
-    {
-      id: 2,
-      candidateName: "Michael Chen",
-      position: "Product Manager",
-      date: "2024-01-22",
-      time: "2:00 PM",
-      type: "phone",
-      interviewer: "Jane Smith",
-    },
-    {
-      id: 3,
-      candidateName: "Emily Davis",
-      position: "UX Designer",
-      date: "2024-01-23",
-      time: "11:00 AM",
-      type: "in-person",
-      interviewer: "Bob Wilson",
-    },
-  ])
+  function getEmployerId() {
+    if (typeof document === "undefined") return ""
+    const match = document.cookie.match(/(?:^|;\s*)employer_id=([^;]+)/)
+    return match ? decodeURIComponent(match[1]) : ""
+  }
+
+  useEffect(() => {
+    const employerId = getEmployerId()
+    const qp = employerId ? `?company_id=${encodeURIComponent(employerId)}&employer_id=${encodeURIComponent(employerId)}` : ''
+    // Load interviews
+    ;(async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/interviews`, { credentials: 'include' })
+        const json = await res.json()
+        if (json && json.success && Array.isArray(json.data)) {
+          const mapped = json.data.map((r: any) => ({
+            id: Number(r.id),
+            candidateName: r.candidateName || 'Candidate',
+            position: r.position || '',
+            date: r.date ? new Date(r.date).toISOString().split('T')[0] : '',
+            time: r.time || '',
+            type: r.type || 'video',
+            interviewer: r.interviewer || '',
+          }))
+          setUpcomingInterviews(mapped.slice(0, 5))
+          // Update interview count (scheduled/upcoming)
+          const upcomingCount = mapped.filter((i: any) => {
+            const d = i.date ? new Date(i.date) : null
+            return d ? d.getTime() >= Date.now() : true
+          }).length
+          setStats((s) => ({ ...s, interviewsScheduled: upcomingCount }))
+        }
+      } catch {}
+    })()
+
+    // Load recent applicants: pick first job and fetch candidates
+    ;(async () => {
+      try {
+        const jobsUrl = `${API_BASE_URL}/employer/jobs/list${qp}`
+        const jres = await fetch(jobsUrl, { credentials: 'include' })
+        const jjson = await jres.json()
+        const jobs: any[] = Array.isArray(jjson?.data) ? jjson.data : []
+        const totalJobs = jobs.length
+        const activeJobs = jobs.filter((x: any) => {
+          const status = String(x.status || x.job_status || x.is_active || '').toLowerCase()
+          return status === 'active' || status === '1' || status === 'open' || status === 'published'
+        }).length
+
+        // Aggregate candidates and hired across up to first 5 jobs for performance
+        let totalApplications = 0
+        let candidatesHired = 0
+
+        const maxJobs = jobs.slice(0, 5)
+        const firstJobId = totalJobs > 0 ? Number(jobs[0].id || jobs[0].job_id || jobs[0].jobId) : 0
+        if (!firstJobId) {
+          setStats((s) => ({ ...s, totalJobs, activeJobs }))
+          return
+        }
+        const cUrl = `${API_BASE_URL}/employer/jobs/${encodeURIComponent(firstJobId)}/candidates${qp ? `&${qp.slice(1)}` : ''}`
+        const cres = await fetch(cUrl, { credentials: 'include' })
+        const cjson = await cres.json()
+        if (cjson && cjson.success && Array.isArray(cjson.data)) {
+          const mapped = cjson.data.map((r: any, idx: number) => ({
+            id: Number(r.id || idx + 1),
+            candidateName: r.emp_name || r.name || r.candidateName || 'Applicant',
+            position: r.job_title || r.position || '',
+            appliedDate: (r.applied_at || r.created_at || new Date().toISOString()).split('T')[0],
+            status: (r.status || 'pending').toLowerCase(),
+            avatar: r.avatar_url || undefined,
+            location: r.location || r.city || undefined,
+            userId: Number(r.user_id || r.userId || 0),
+            jobId: firstJobId,
+          }))
+          setRecentApplications(mapped.slice(0, 10))
+          totalApplications += cjson.data.length
+          candidatesHired += cjson.data.filter((r: any) => String(r.status || '').toLowerCase() === 'hired' || String(r.status || '').toLowerCase() === 'selected').length
+        }
+
+        // Fetch additional jobs' candidates to improve totals
+        for (let j = 1; j < maxJobs.length; j++) {
+          try {
+            const jid = Number(maxJobs[j].id || maxJobs[j].job_id || maxJobs[j].jobId)
+            if (!jid) continue
+            const url = `${API_BASE_URL}/employer/jobs/${encodeURIComponent(jid)}/candidates${qp ? `&${qp.slice(1)}` : ''}`
+            const r = await fetch(url, { credentials: 'include' })
+            const jj = await r.json()
+            if (jj && jj.success && Array.isArray(jj.data)) {
+              totalApplications += jj.data.length
+              candidatesHired += jj.data.filter((x: any) => String(x.status || '').toLowerCase() === 'hired' || String(x.status || '').toLowerCase() === 'selected').length
+            }
+          } catch {}
+        }
+
+        setStats((s) => ({
+          ...s,
+          totalJobs,
+          activeJobs,
+          totalApplications,
+          candidatesHired,
+        }))
+      } catch {}
+    })()
+  }, [])
+
+  async function scheduleInterview(params: { userId: number; jobId: number; startISO: string; durationMinutes?: number; type?: string; mode?: string; meetLink?: string; notes?: string }) {
+    try {
+      const payload = {
+        user_id: params.userId,
+        job_id: params.jobId,
+        start_datetime: params.startISO,
+        duration_minutes: params.durationMinutes ?? 60,
+        interview_type: params.type ?? 'online',
+        mode: params.mode ?? 'Video',
+        meet_link: params.meetLink ?? undefined,
+        description: params.notes ?? undefined,
+      }
+      const res = await fetch(`${API_BASE_URL}/interviews/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      })
+      const json = await res.json()
+      return json
+    } catch (e) {
+      return { success: false }
+    }
+  }
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -286,7 +368,7 @@ export default function EmployerDashboardPage() {
               <Calendar className="h-5 w-5 text-emerald-600" />
               <span>Upcoming Interviews</span>
             </CardTitle>
-            <Link href="/employers/dashboard/interviews">
+            <Link href="/employers/dashboard/interview-tracker">
               <Button variant="outline" size="sm">
                 View All
                 <ArrowRight className="h-4 w-4 ml-2" />
@@ -341,7 +423,7 @@ export default function EmployerDashboardPage() {
                 <span>Post New Job</span>
               </Button>
             </Link>
-            <Link href="/employers/dashboard/interviews">
+            <Link href="/employers/dashboard/interview-tracker">
               <Button
                 variant="outline"
                 className="h-20 flex flex-col items-center justify-center space-y-2 hover:bg-blue-50 hover:border-blue-300 bg-transparent"

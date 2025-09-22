@@ -105,6 +105,7 @@ export default function StudentResumeBuilderPage() {
             <h3 className="font-semibold text-gray-900 mb-2">Manage Existing Resumes</h3>
             <p className="text-sm text-gray-600">View and edit your saved resumes</p>
           </CardContent>
+          
         </Card>
 
         <Card className="border-emerald-200 hover:shadow-lg transition-shadow cursor-pointer">

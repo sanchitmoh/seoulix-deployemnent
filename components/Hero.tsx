@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,9 @@ const floatingElements = [
   { icon: Zap, position: 'bottom-20 right-10', delay: 1.5, color: 'text-lime-500' },     // Changed to lime
 ]
 
-const stats = [
+type HeroStat = { value: string; label: string }
+
+const initialStats: HeroStat[] = [
   { value: '50K+', label: 'Active Users' },
   { value: '15K+', label: 'Jobs Posted' },
   { value: '500+', label: 'Companies' },
@@ -26,6 +28,35 @@ export default function Hero() {
   const router = useRouter()
   const [jobSearch, setJobSearch] = useState('')
   const [location, setLocation] = useState('')
+  const [stats, setStats] = useState<HeroStat[]>(initialStats)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const explicitUrl = (process as any).env.NEXT_PUBLIC_STATS_ENDPOINT as string | undefined
+    const apiBase = (process as any).env.NEXT_PUBLIC_API_BASE_URL as string | undefined || 'http://localhost:8080'
+    const cleanedBase = apiBase.replace(/\/+$/, '').replace(/\/api\/?$/, '')
+    const url = (explicitUrl && explicitUrl.trim()) ? explicitUrl.trim() : `${cleanedBase}/api/stats`
+
+    const formatCompact = (n: number) => {
+      if (n >= 1000000) return `${Math.round(n / 1000000)}M+`
+      if (n >= 1000) return `${Math.round(n / 1000)}K+`
+      return `${n}+`
+    }
+
+    fetch(url, { signal: controller.signal, credentials: 'include' })
+      .then(res => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
+      .then(json => {
+        const data = json?.data || {}
+        const next = [...initialStats]
+        if (typeof data.activeProfessionals === 'number') next[0].value = formatCompact(data.activeProfessionals)
+        if (typeof data.dreamJobsPosted === 'number') next[1].value = formatCompact(data.dreamJobsPosted)
+        if (typeof data.topCompanies === 'number') next[2].value = formatCompact(data.topCompanies)
+        // keep Success Rate static unless backend adds it later
+        setStats(next)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()

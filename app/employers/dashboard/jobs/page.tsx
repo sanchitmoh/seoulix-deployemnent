@@ -463,7 +463,7 @@ interface Candidate {
         return
       }
       setAiGeneratingJD(true)
-      const res = await fetch(getBaseUrl('/employers/job/generate_jd'), {
+      const res = await fetch(getBaseUrl('/api/ai/generate_jd'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -1358,14 +1358,20 @@ interface Candidate {
                             return
                           }
                           setAiSuggestingSkills(true)
-                          const res = await fetch(getBaseUrl('/job/get_skills_by_title'), {
+                          const res = await fetch(getBaseUrl('/api/ai/skills'), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                             credentials: 'include',
                             body: new URLSearchParams({ job_title: title }).toString(),
                           })
-                          const text = await res.text()
-                          const suggested = text.replace(/\n/g, ' ').trim()
+                          let suggested = ''
+                          try {
+                            const data = await res.json()
+                            suggested = (data?.skills || '').toString().replace(/\n/g, ' ').trim()
+                          } catch {
+                            const text = await res.text()
+                            suggested = text.replace(/\n/g, ' ').trim()
+                          }
                           if (suggested) {
                             setJobForm((prev) => ({ ...prev, skills: suggested }))
                             toast({ title: 'Suggested', description: 'Skills filled from AI suggestion.' })

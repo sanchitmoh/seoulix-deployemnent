@@ -49,6 +49,12 @@ export default function AttendanceManagementPage() {
   const [fromDate, setFromDate] = useState("")
   const [toDate, setToDate] = useState("")
 
+  function getEmployerId() {
+    if (typeof document === "undefined") return ""
+    const match = document.cookie.match(/(?:^|;\s*)employer_id=([^;]+)/)
+    return match ? decodeURIComponent(match[1]) : ""
+  }
+
   // Employees from backend (ew_companyemp)
   const [employees, setEmployees] = useState<CompanyEmployee[]>([])
   
@@ -140,8 +146,14 @@ export default function AttendanceManagementPage() {
   useEffect(() => {
     const loadLeaveRequests = async () => {
       try {
-        const requests = await getLeaveRequests()
-        setLeaveRequests(requests)
+        const employerId = getEmployerId()
+        if (employerId) {
+          const requests = await getLeaveRequests(parseInt(employerId))
+          setLeaveRequests(requests)
+        } else {
+          console.error("No employer ID found")
+          setLeaveRequests([])
+        }
       } catch (error) {
         console.error("Failed to fetch leave requests:", error)
         setLeaveRequests([])

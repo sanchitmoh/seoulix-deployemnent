@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getBaseUrl } from '@/lib/api-config'
+import { getApiUrl } from '@/lib/api-config'
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     
-    // Forward the request to the PHP backend
-    const response = await fetch(getBaseUrl('admin/auth/login'), {
+    // Forward to JSON admin auth API (backend)
+    const response = await fetch(getApiUrl('admin/auth/login'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
+      credentials: 'include',
       body: JSON.stringify(body),
     })
 

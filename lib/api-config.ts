@@ -1,5 +1,5 @@
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/index.php/api';
-export const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:8080/index.php';
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api';
+export const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:8080/api';
 export const PUBLIC_URL = process.env.NEXT_PUBLIC_URL || 'http://localhost:8080/';
 const MEET_BASE_RAW = process.env.NEXT_PUBLIC_MEET_URL || 'http://localhost:8080/index.php/googlecalendar';
 export const MEET_BASE_URL = MEET_BASE_RAW.replace(/\/+$/, '');

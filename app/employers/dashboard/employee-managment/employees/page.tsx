@@ -601,6 +601,7 @@ export default function EmployeesPage() {
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
+                
                 <p className="text-sm font-medium text-gray-600">Part Time</p>
                 <p className="text-3xl font-bold text-blue-600">
                   {employees.filter((emp) => emp.empType === "parttime").length}

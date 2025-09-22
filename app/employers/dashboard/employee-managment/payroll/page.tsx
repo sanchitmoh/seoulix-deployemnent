@@ -43,6 +43,7 @@ export default function PayrollManagementPage() {
   const [showCycleDialog, setShowCycleDialog] = useState(false)
   const [cycleForm, setCycleForm] = useState({ startDate: "", endDate: "" })
   const [isSavingCycle, setIsSavingCycle] = useState(false)
+  const [lastCycleId, setLastCycleId] = useState<string | null>(null)
   const [baseTaxForm, setBaseTaxForm] = useState({
     federal_rate: "",
     state_rate: "",
@@ -64,6 +65,10 @@ export default function PayrollManagementPage() {
   const [isUpdatingCustomTax, setIsUpdatingCustomTax] = useState(false)
   const [cycles, setCycles] = useState<any[]>([])
   const [loadingCycles, setLoadingCycles] = useState(false)
+
+  const [cronDailyTime, setCronDailyTime] = useState("")
+  const [cronFinalizeTime, setCronFinalizeTime] = useState("")
+  const [cronSaving, setCronSaving] = useState(false)
 
   const derivedCycleStatus = useMemo(() => {
     if (!cycleForm.startDate || !cycleForm.endDate) return "pending"
@@ -166,6 +171,93 @@ export default function PayrollManagementPage() {
     },
   ]
 
+  // Backend: Employee payroll list (paginated)
+  type PayrollRow = {
+    id: number
+    payroll_cycle_id: number
+    employee_id: number
+    company_id: number
+    base_salary: number
+    working_days: number
+    present_days: number
+    absent_days: number
+    leave_days: number
+    total_work_hours: number
+    overtime_hours: number
+    gross_salary: number
+    deductions: number
+    tax: number
+    net_salary: number
+    payment_status: string
+    paid_on?: string | null
+    created_at: string
+    updated_at: string
+    // augmented fields from API
+    employee_name?: string
+    employee_email?: string
+    department_name?: string
+    designation_name?: string
+    hourly_rate?: number
+    hours_amount?: number
+    overtime_amount?: number
+    pay_period?: string
+  }
+
+  const [payroll, setPayroll] = useState<PayrollRow[]>([])
+  const [payrollLoading, setPayrollLoading] = useState(false)
+  const [page, setPage] = useState(1)
+  const [perPage] = useState(10)
+  const [total, setTotal] = useState(0)
+  const totalPages = Math.max(1, Math.ceil(total / perPage))
+  const [selectedCycleId, setSelectedCycleId] = useState<string>("all")
+
+  async function fetchEmployeePayroll(p = 1) {
+    try {
+      setPayrollLoading(true)
+      const companyId = getEmployerId()
+      const params = new URLSearchParams()
+      params.set('page', String(p))
+      params.set('per_page', String(perPage))
+      if (companyId) params.set('company_id', companyId)
+      if (selectedCycleId && selectedCycleId !== 'all') params.set('cycle_id', selectedCycleId)
+      const url = `${API_BASE_URL}/employee-payroll?${params.toString()}`
+      const res = await fetch(url, { credentials: 'include' })
+      const json = await res.json()
+      if (json && json.success) {
+        setPayroll(Array.isArray(json.data?.rows) ? json.data.rows : [])
+        setTotal(Number(json.data?.total || 0))
+        setPage(Number(json.data?.page || p))
+      } else {
+        setPayroll([])
+        setTotal(0)
+      }
+    } catch (e) {
+      setPayroll([])
+      setTotal(0)
+    } finally {
+      setPayrollLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchEmployeePayroll(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCycleId])
+
+  function handlePrevPage() {
+    if (page > 1) {
+      const next = page - 1
+      fetchEmployeePayroll(next)
+    }
+  }
+
+  function handleNextPage() {
+    if (page < totalPages) {
+      const next = page + 1
+      fetchEmployeePayroll(next)
+    }
+  }
+
   // Sample payroll history
   const [payrollHistory] = useState([
     {
@@ -230,6 +322,74 @@ export default function PayrollManagementPage() {
     alert(`Bank transfer initiated for ${employee.name} - $${employee.netSalary}`)
   }
 
+  // New: build a simple payslip view from backend payroll row
+  function generatePayslipFromRow(row: PayrollRow) {
+    const payslipData = {
+      id: row.employee_id,
+      payrollId: row.id,
+      name: row.employee_name || `Employee ${row.employee_id}`,
+      email: row.employee_email || '',
+      department: row.department_name || '',
+      position: row.designation_name || '',
+      employeeId: String(row.employee_id),
+      salaryType: 'monthly',
+      baseSalary: Number(row.base_salary),
+      hourlyRate: 0,
+      hoursWorked: Number(row.total_work_hours),
+      overtime: Number(row.overtime_hours),
+      bonus: 0,
+      deductions: Number(row.deductions),
+      tax: Number(row.tax),
+      netSalary: Number(row.net_salary),
+      bankAccount: '',
+      avatar: '/placeholder.svg?height=40&width=40',
+      individualOvertimeRate: 1.5,
+      individualOvertimeThreshold: 40,
+      grossSalary: Number(row.gross_salary),
+      payPeriod: row.pay_period || (row.created_at ? row.created_at.slice(0,7) : ''),
+      generatedDate: new Date().toISOString().split('T')[0],
+      companyName: 'CareerAdvance Inc.',
+      companyAddress: '—',
+      hoursAmount: Number(row.hours_amount || 0),
+      overtimeAmount: Number(row.overtime_amount || 0),
+    }
+    setSelectedPayslip(payslipData as any)
+    setShowPayslipDialog(true)
+  }
+
+  // Email payslip function
+  const emailPayslip = async (row: PayrollRow) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/employee-payroll/email`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        credentials: 'include',
+        body: JSON.stringify({
+          payroll_id: row.id
+        })
+      })
+
+      const result = await response.json()
+      
+      if (result.success) {
+        alert(`Payslip sent successfully to ${row.employee_email}`)
+      } else {
+        alert(`Failed to send payslip: ${result.message}`)
+      }
+    } catch (error) {
+      console.error('Error sending payslip:', error)
+      alert('Error sending payslip. Please try again.')
+    }
+  }
+
+  // Download payslip function
+  const downloadPayslip = (row: PayrollRow) => {
+    const url = `${API_BASE_URL}/employee-payroll/download?payroll_id=${row.id}`
+    window.open(url, '_blank')
+  }
+
   const handleSavePayrollCycle = async () => {
     if (!cycleForm.startDate || !cycleForm.endDate) {
       alert("Please select start and end dates.")
@@ -239,7 +399,7 @@ export default function PayrollManagementPage() {
     try {
       const companyId = getEmployerId()
       const url = `${API_BASE_URL}/payroll-cycles/create${companyId ? `?company_id=${encodeURIComponent(companyId)}` : ""}`
-      await fetch(url, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -249,13 +409,79 @@ export default function PayrollManagementPage() {
           status: derivedCycleStatus,
         }),
       })
+      const json = await res.json()
+      if (json && json.success && json.data && json.data.id) {
+        setLastCycleId(String(json.data.id))
+      }
       alert("Payroll cycle saved.")
-      setCycleForm({ startDate: "", endDate: "" })
       await fetchPayrollCycles()
     } catch (error) {
       alert("Failed to save payroll cycle.")
     } finally {
       setIsSavingCycle(false)
+    }
+  }
+
+  const handleScheduleCron = async () => {
+    if (!cycleForm.startDate || !cycleForm.endDate) {
+      alert("Please select cycle dates first.")
+      return
+    }
+    if (!cronDailyTime && !cronFinalizeTime) {
+      alert("Please set at least one time (daily or finalize).")
+      return
+    }
+    setCronSaving(true)
+    try {
+      const companyId = getEmployerId()
+      if (lastCycleId) {
+        // Schedule on existing cycle id
+        const scheduleUrl = `${API_BASE_URL}/employers/Payroll/schedule_cycle_cron`;
+        const res = await fetch(scheduleUrl, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            cycle_id: lastCycleId,
+            ...(cronDailyTime ? { daily_time: cronDailyTime } : {}),
+            ...(cronFinalizeTime ? { finalize_time: cronFinalizeTime } : {}),
+          } as any).toString(),
+        })
+        const json = await res.json()
+        if (json && json.success) {
+          alert(`Scheduled ${json.scheduled} job(s).`)
+          setCronDailyTime("")
+          setCronFinalizeTime("")
+          return
+        }
+      }
+      // Fallback: create-and-schedule in one call
+      const url = `${API_BASE_URL}/payroll-cycles/create${companyId ? `?company_id=${encodeURIComponent(companyId)}` : ""}`
+      const res2 = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          start_date: cycleForm.startDate,
+          end_date: cycleForm.endDate,
+          status: derivedCycleStatus,
+          daily_time: cronDailyTime || undefined,
+          finalize_time: cronFinalizeTime || undefined,
+        }),
+      })
+      const json2 = await res2.json()
+      if (json2 && json2.success) {
+        if (json2.data && json2.data.id) setLastCycleId(String(json2.data.id))
+        alert(`Scheduled ${json2.scheduled_jobs || 0} job(s).`)
+        setCronDailyTime("")
+        setCronFinalizeTime("")
+      } else {
+        alert("Failed to schedule jobs.")
+      }
+    } catch (e) {
+      alert("Failed to schedule jobs.")
+    } finally {
+      setCronSaving(false)
     }
   }
 
@@ -592,14 +818,17 @@ export default function PayrollManagementPage() {
                 <span>Employee Payroll - January 2024</span>
               </CardTitle>
               <div className="flex items-center space-x-2">
-                <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                  <SelectTrigger className="w-40">
-                    <SelectValue />
+                <Select value={selectedCycleId} onValueChange={setSelectedCycleId}>
+                  <SelectTrigger className="w-56" aria-label="Filter by cycle">
+                    <SelectValue placeholder="Filter by Cycle (optional)" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="2024-01">January 2024</SelectItem>
-                    <SelectItem value="2023-12">December 2023</SelectItem>
-                    <SelectItem value="2023-11">November 2023</SelectItem>
+                    <SelectItem value="all">All Cycles</SelectItem>
+                    {cycles.map((c) => (
+                      <SelectItem key={c.id} value={String(c.id)}>
+                        {new Date(c.start_date).toLocaleDateString()} - {new Date(c.end_date).toLocaleDateString()}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -609,106 +838,101 @@ export default function PayrollManagementPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead>ID</TableHead>
                       <TableHead>Employee</TableHead>
                       <TableHead>Type</TableHead>
                       <TableHead>Base Salary</TableHead>
                       <TableHead>Hours</TableHead>
                       <TableHead>Overtime</TableHead>
-                      <TableHead>Bonus</TableHead>
-                      <TableHead>Gross Pay</TableHead>
-                      <TableHead>Deductions</TableHead>
-                      <TableHead>Tax</TableHead>
+                      <TableHead>Status</TableHead>
                       <TableHead>Net Pay</TableHead>
-                      <TableHead>Actions</TableHead>
+                      <TableHead>Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {employees.map((employee) => (
-                      <TableRow key={employee.id}>
-                        <TableCell>
-                          <div className="flex items-center space-x-3">
-                            <Avatar className="h-8 w-8">
-                              <AvatarImage src={employee.avatar || "/placeholder.svg"} alt={employee.name} />
-                              <AvatarFallback className="bg-emerald-100 text-emerald-600">
-                                {employee.name
-                                  .split(" ")
-                                  .map((n) => n[0])
-                                  .join("")}
-                              </AvatarFallback>
-                            </Avatar>
-                            <div>
-                              <p className="font-medium">{employee.name}</p>
-                              <p className="text-sm text-gray-600">{employee.employeeId}</p>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant="outline"
-                            className={
-                              employee.salaryType === "monthly"
-                                ? "bg-blue-50 text-blue-700"
-                                : "bg-green-50 text-green-700"
-                            }
-                          >
-                            {employee.salaryType}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>${employee.baseSalary.toLocaleString()}</TableCell>
-                        <TableCell>{employee.hoursWorked}h</TableCell>
-                        <TableCell>{employee.overtime}h</TableCell>
-                        <TableCell>${employee.bonus}</TableCell>
-                        <TableCell className="font-medium">
-                          ${calculateGrossSalary(employee).toLocaleString()}
-                        </TableCell>
-                        <TableCell className="text-red-600">${employee.deductions}</TableCell>
-                        <TableCell className="text-red-600">${employee.tax}</TableCell>
-                        <TableCell className="font-bold text-emerald-600">
-                          ${employee.netSalary.toLocaleString()}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex space-x-1">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 w-8 p-0 bg-transparent"
-                              onClick={() => generatePayslip(employee)}
-                              title="View Payslip"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 w-8 p-0 bg-transparent"
-                              title="Edit Employee"
-                            >
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 w-8 p-0 bg-transparent"
-                              onClick={() => generatePayslip(employee)}
-                              title="Download Payslip"
-                            >
-                              <Download className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 w-8 p-0 bg-transparent text-green-600 hover:text-green-700"
-                              onClick={() => initiateBankTransfer(employee)}
-                              title="Bank Transfer"
-                            >
-                              <CreditCard className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </TableCell>
+                    {payrollLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={14} className="text-center text-sm text-gray-600">Loading...</TableCell>
                       </TableRow>
-                    ))}
+                    ) : payroll.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={14} className="text-center text-sm text-gray-600">No payroll records found.</TableCell>
+                      </TableRow>
+                    ) : (
+                      payroll.map((row) => (
+                        <TableRow key={row.id}>
+                          <TableCell>#{row.id}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-col">
+                              <span className="font-medium">{row.employee_name || `Employee ${row.employee_id}`}</span>
+                              <span className="text-xs text-gray-600">{row.employee_email || ''}</span>
+                              <span className="text-xs text-gray-600">{row.department_name || ''}{row.designation_name ? ` • ${row.designation_name}` : ''}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{Number(row.base_salary) > 0 ? 'Monthly' : 'Hourly'}</TableCell>
+                          <TableCell>${Number(row.base_salary).toLocaleString()}</TableCell>
+                          <TableCell>{Number(row.total_work_hours).toFixed(2)}h</TableCell>
+                          <TableCell>{Number(row.overtime_hours).toFixed(2)}h</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={row.payment_status === 'paid' ? 'bg-green-50 text-green-700' : row.payment_status === 'failed' ? 'bg-red-50 text-red-700' : 'bg-yellow-50 text-yellow-700'}>
+                              {row.payment_status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="font-bold text-emerald-600">${Number(row.net_salary).toLocaleString()}</TableCell>
+                          <TableCell>
+                            <div className="flex space-x-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-8 p-0 bg-transparent"
+                                onClick={() => generatePayslipFromRow(row)}
+                                title="View Payslip"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-8 p-0 bg-transparent text-blue-600 hover:text-blue-700"
+                                onClick={() => emailPayslip(row)}
+                                title="Email Payslip"
+                              >
+                                <Mail className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-8 p-0 bg-transparent"
+                                onClick={() => downloadPayslip(row)}
+                                title="Download Payslip"
+                              >
+                                <Download className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8 w-8 p-0 bg-transparent text-green-600 hover:text-green-700"
+                                onClick={() => alert(`Bank transfer initiated for employee ${row.employee_id} - $${Number(row.net_salary).toLocaleString()}`)}
+                                title="Bank Transfer"
+                              >
+                                <CreditCard className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
                   </TableBody>
                 </Table>
+              </div>
+              <div className="flex items-center justify-between py-3">
+                <p className="text-sm text-gray-600">
+                  Page {page} of {totalPages} — {total} records
+                </p>
+                <div className="space-x-2">
+                  <Button variant="outline" className="bg-transparent" disabled={page <= 1} onClick={handlePrevPage}>Prev</Button>
+                  <Button variant="outline" className="bg-transparent" disabled={page >= totalPages} onClick={handleNextPage}>Next</Button>
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -1311,6 +1535,24 @@ export default function PayrollManagementPage() {
               </div>
             </div>
 
+            {/* New: Automation Scheduler */}
+            <div className="p-3 bg-gray-50 rounded-lg space-y-3">
+              <h4 className="font-medium text-gray-900">Automation Scheduler</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="daily-time">Daily Run Time</Label>
+                  <Input id="daily-time" type="time" value={cronDailyTime} onChange={(e) => setCronDailyTime(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="finalize-time">Finalize Time (on End Date)</Label>
+                  <Input id="finalize-time" type="time" value={cronFinalizeTime} onChange={(e) => setCronFinalizeTime(e.target.value)} />
+                </div>
+              </div>
+              <Button className="w-full" onClick={handleScheduleCron} disabled={cronSaving}>
+                {cronSaving ? "Scheduling..." : "Schedule Automation"}
+              </Button>
+            </div>
+
             <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
               <div>
                 <Label className="text-base">Status</Label>
@@ -1466,11 +1708,15 @@ export default function PayrollManagementPage() {
                     </div>
                     <div className="flex justify-between">
                       <span>Hours Worked ({selectedPayslip.hoursWorked}h):</span>
-                      <span>${(selectedPayslip.hoursWorked * selectedPayslip.hourlyRate).toLocaleString()}</span>
+                      <span>${(
+                        (selectedPayslip as any).hoursAmount ?? (selectedPayslip.hoursWorked * selectedPayslip.hourlyRate)
+                      ).toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Overtime ({selectedPayslip.overtime}h):</span>
-                      <span>${(selectedPayslip.overtime * selectedPayslip.hourlyRate * 1.5).toLocaleString()}</span>
+                      <span>${(
+                        (selectedPayslip as any).overtimeAmount ?? (selectedPayslip.overtime * selectedPayslip.hourlyRate * 1.5)
+                      ).toLocaleString()}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Bonus:</span>
@@ -1515,15 +1761,78 @@ export default function PayrollManagementPage() {
 
               {/* Action Buttons */}
               <div className="flex space-x-3 pt-4 border-t">
-                <Button className="flex-1" onClick={() => window.print()}>
+                <Button
+                  className="flex-1"
+                  onClick={async () => {
+                    try {
+                      if (!selectedPayslip || !selectedPayslip.payrollId) {
+                        alert('Missing payroll id for payslip.')
+                        return
+                      }
+                      const res = await fetch(`${API_BASE_URL}/employee-payroll/create-payslip`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ payroll_id: selectedPayslip.payrollId })
+                      })
+                      const json = await res.json()
+                      if (json && json.success) {
+                        alert(json.message || 'Payslip created successfully.')
+                        if (json.data?.file_path) {
+                          window.open(json.data.file_path, '_blank')
+                        }
+                      } else {
+                        alert(`Failed to create payslip${json?.message ? `: ${json.message}` : ''}`)
+                      }
+                    } catch (e) {
+                      alert('Failed to create payslip.')
+                    }
+                  }}
+                >
                   <Printer className="h-4 w-4 mr-2" />
-                  Print Payslip
+                  Create Payslip
                 </Button>
-                <Button variant="outline" className="flex-1 bg-transparent">
+                <Button
+                  variant="outline"
+                  className="flex-1 bg-transparent"
+                  onClick={() => {
+                    if (!selectedPayslip || !selectedPayslip.payrollId) {
+                      alert('Missing payroll id for download.')
+                      return
+                    }
+                    const url = `${API_BASE_URL}/employee-payroll/download?payroll_id=${selectedPayslip.payrollId}`
+                    window.open(url, '_blank')
+                  }}
+                >
                   <Download className="h-4 w-4 mr-2" />
                   Download PDF
                 </Button>
-                <Button variant="outline" className="flex-1 bg-transparent">
+                <Button
+                  variant="outline"
+                  className="flex-1 bg-transparent"
+                  onClick={async () => {
+                    try {
+                      if (!selectedPayslip || !selectedPayslip.payrollId) {
+                        alert('Missing payroll id for email.')
+                        return
+                      }
+                      const response = await fetch(`${API_BASE_URL}/employee-payroll/email`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify({ payroll_id: selectedPayslip.payrollId, recipient: 'employee' })
+                      })
+                      const result = await response.json()
+                      if (result && result.success) {
+                        alert('Payslip emailed to employee.')
+                      } else {
+                        alert(`Failed to email payslip${result?.message ? `: ${result.message}` : ''}`)
+                      }
+                    } catch (e) {
+                      alert('Error emailing payslip. Please try again.')
+                    }
+                  }}
+                >
                   <Mail className="h-4 w-4 mr-2" />
                   Email to Employee
                 </Button>

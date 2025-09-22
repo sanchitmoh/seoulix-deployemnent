@@ -4,7 +4,19 @@ import { useState, useEffect } from 'react'
 import { Star, ChevronLeft, ChevronRight, Quote, MapPin, DollarSign } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
-const testimonials = [
+type Testimonial = {
+  id?: number
+  name: string
+  role: string
+  company: string
+  image?: string | null
+  content: string
+  rating: number
+  salary?: string | null
+  location?: string | null
+}
+
+const defaultTestimonials: Testimonial[] = [
   {
     name: 'Sarah Chen',
     role: 'Senior Software Engineer',
@@ -48,25 +60,56 @@ const testimonials = [
 ]
 
 export default function Testimonials() {
+  const [items, setItems] = useState<Testimonial[]>(defaultTestimonials)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [isTransitioning, setIsTransitioning] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const explicitUrl = process.env.NEXT_PUBLIC_TESTIMONIALS_ENDPOINT
+    const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080'
+    const cleanedBase = apiBase.replace(/\/+$/, '').replace(/\/api\/?$/, '')
+    const url = (explicitUrl && explicitUrl.trim()) ? explicitUrl.trim() : `${cleanedBase}/api/testimonials`
+    fetch(url, { signal: controller.signal, credentials: 'include' })
+      .then(res => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
+      .then(json => {
+        const data = Array.isArray(json?.data) ? json.data : []
+        if (data.length) {
+          const mapped: Testimonial[] = data.map((t: any) => ({
+            id: t.id,
+            name: t.name || '',
+            role: t.role || '',
+            company: t.company || '',
+            image: t.image || null,
+            content: t.description || '',
+            rating: Number(t.rating) || 0,
+            salary: t.salary || null,
+            location: t.location || null,
+          }))
+          setItems(mapped)
+          setCurrentIndex(0)
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => {
       setIsTransitioning(true);
       setTimeout(() => {
-        setCurrentIndex((prevIndex) => (prevIndex + 1) % testimonials.length);
+        setCurrentIndex((prevIndex) => (prevIndex + 1) % items.length);
         setIsTransitioning(false);
       }, 500); // Half of the total transition duration
     }, 6000);
     return () => clearInterval(timer);
-  }, []);
+  }, [items.length]);
 
   const nextTestimonial = () => {
     if (isTransitioning) return;
     setIsTransitioning(true);
     setTimeout(() => {
-      setCurrentIndex((prevIndex) => (prevIndex + 1) % testimonials.length);
+      setCurrentIndex((prevIndex) => (prevIndex + 1) % items.length);
       setIsTransitioning(false);
     }, 500);
   };
@@ -75,7 +118,7 @@ export default function Testimonials() {
     if (isTransitioning) return;
     setIsTransitioning(true);
     setTimeout(() => {
-      setCurrentIndex((prevIndex) => (prevIndex - 1 + testimonials.length) % testimonials.length);
+      setCurrentIndex((prevIndex) => (prevIndex - 1 + items.length) % items.length);
       setIsTransitioning(false);
     }, 500);
   };
@@ -128,7 +171,7 @@ export default function Testimonials() {
 
             {/* Rating */}
             <div className="flex items-center justify-center mb-8">
-              {[...Array(testimonials[currentIndex].rating)].map((_, i) => (
+              {[...Array(items[currentIndex].rating)].map((_, i) => (
                 <div
                   key={i}
                   className="h-6 w-6 text-yellow-400 fill-current mx-1 transition-transform duration-300 scale-0 animate-[scaleIn_0.5s_ease-out_forwards]"
@@ -140,25 +183,25 @@ export default function Testimonials() {
             </div>
             
             <blockquote className="text-2xl md:text-3xl text-gray-700 text-center mb-12 leading-relaxed font-medium">
-              "{testimonials[currentIndex].content}"
+              "{items[currentIndex].content}"
             </blockquote>
             
             <div className="flex flex-col md:flex-row items-center justify-center space-y-4 md:space-y-0 md:space-x-8">
               <div className="flex items-center space-x-4">
                 <img
-                  src={testimonials[currentIndex].image || "/placeholder.svg"}
-                  alt={testimonials[currentIndex].name}
+                  src={items[currentIndex].image || "/placeholder.svg"}
+                  alt={items[currentIndex].name}
                   className="w-16 h-16 rounded-full border-4 border-emerald-100 shadow-lg transition-transform duration-300 hover:scale-110" // Changed to emerald
                 />
                 <div className="text-center md:text-left">
                   <div className="font-bold text-gray-900 text-xl">
-                    {testimonials[currentIndex].name}
+                    {items[currentIndex].name}
                   </div>
                   <div className="text-emerald-600 font-semibold"> {/* Changed to emerald */}
-                    {testimonials[currentIndex].role}
+                    {items[currentIndex].role}
                   </div>
                   <div className="text-gray-500 font-medium">
-                    {testimonials[currentIndex].company}
+                    {items[currentIndex].company}
                   </div>
                 </div>
               </div>
@@ -166,11 +209,11 @@ export default function Testimonials() {
               <div className="flex space-x-6 text-center">
                 <div className="px-4 py-2 bg-gradient-to-r from-green-100 to-emerald-100 rounded-xl flex items-center gap-2">
                   <DollarSign className="h-4 w-4 text-green-700" />
-                  <div className="text-green-700 font-bold text-lg">{testimonials[currentIndex].salary}</div>
+                  <div className="text-green-700 font-bold text-lg">{items[currentIndex].salary}</div>
                 </div>
                 <div className="px-4 py-2 bg-gradient-to-r from-emerald-100 to-teal-100 rounded-xl flex items-center gap-2"> {/* Changed to emerald/teal */}
                   <MapPin className="h-4 w-4 text-emerald-700" /> {/* Changed to emerald */}
-                  <div className="text-emerald-700 font-bold text-lg">{testimonials[currentIndex].location}</div> {/* Changed to emerald */}
+                  <div className="text-emerald-700 font-bold text-lg">{items[currentIndex].location}</div> {/* Changed to emerald */}
                 </div>
               </div>
             </div>
@@ -197,7 +240,7 @@ export default function Testimonials() {
 
           {/* Dots Indicator */}
           <div className="flex justify-center mt-12 space-x-3">
-            {testimonials.map((_, index) => (
+            {items.map((_, index) => (
               <button
                 key={index}
                 onClick={() => setCurrentIndex(index)}

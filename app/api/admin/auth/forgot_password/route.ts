@@ -5,15 +5,17 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     
-    // Forward the request to the PHP backend
+    // Web controller expects form data; send JSON acceptable path with XHR header
     const response = await fetch(getBaseUrl('admin/auth/forgot_password'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        },
-        body: JSON.stringify(body),
-      })
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    })
 
       const data = await response.json()
       
