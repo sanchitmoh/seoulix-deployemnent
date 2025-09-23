@@ -13,7 +13,7 @@ import { FileText, Plus, Edit, Trash2, Eye, Calendar, User, TrendingUp, Search, 
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 
 // API Base URL - adjust based on your backend
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080'
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL 
 
 interface BlogCategory {
   id: number
