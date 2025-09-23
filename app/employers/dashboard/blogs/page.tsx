@@ -11,9 +11,9 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FileText, Plus, Edit, Trash2, Eye, Calendar, User, TrendingUp, Search, Upload, Wand2, Loader2 } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { API_BASE_URL } from "@/lib/api-config"
 
-// API Base URL - adjust based on your backend
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL 
+// API base URL provided by centralized config
 
 interface BlogCategory {
   id: number
