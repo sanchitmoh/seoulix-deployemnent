@@ -94,9 +94,9 @@ export default function BlogsPage() {
   // API Functions
   const fetchBlogs = async () => {
     try {
-      console.log('Fetching blogs from:', `${API_BASE_URL}/api/blogs/employer`)
+      console.log('Fetching blogs from:', `${API_BASE_URL}/blogs/employer`)
       
-      const response = await fetch(`${API_BASE_URL}/api/blogs/employer`, {
+      const response = await fetch(`${API_BASE_URL}/blogs/employer`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -133,9 +133,9 @@ export default function BlogsPage() {
 
   const fetchCategories = async () => {
     try {
-      console.log('Fetching categories from:', `${API_BASE_URL}/api/blogs/categories`)
+      console.log('Fetching categories from:', `${API_BASE_URL}/blogs/categories`)
       
-      const response = await fetch(`${API_BASE_URL}/api/blogs/categories`, {
+      const response = await fetch(`${API_BASE_URL}/blogs/categories`, {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
@@ -160,7 +160,7 @@ export default function BlogsPage() {
 
   const fetchStats = async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/blogs/stats`, {
+      const response = await fetch(`${API_BASE_URL}/blogs/stats`, {
         method: 'GET',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -194,7 +194,7 @@ export default function BlogsPage() {
         formData.append('image', blogData.image)
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/blogs`, {
+      const response = await fetch(`${API_BASE_URL}/blogs`, {
         method: 'POST',
         body: formData,
         // Don't set Content-Type header for FormData
@@ -250,7 +250,7 @@ export default function BlogsPage() {
       formData.append('title', newBlog.title)
       formData.append('category', categoryName)
 
-      const res = await fetch(`${API_BASE_URL}/api/blogs/ai-generate`, {
+      const res = await fetch(`${API_BASE_URL}/blogs/ai-generate`, {
         method: 'POST',
         body: formData,
         credentials: 'include',
